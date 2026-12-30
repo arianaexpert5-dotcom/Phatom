@@ -8,6 +8,9 @@ import android.os.Bundle
 import com.phantom.app.localizacao.Localizador
 import com.phantom.app.mapa.Mapa
 import com.phantom.app.ui.Ecra
+import com.phantom.app.servico.ServicoLocalizacao
+import android.content.Intent
+import android.os.Build
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -25,6 +28,18 @@ class MainActivity : Activity() {
         localizador = Localizador(this, ::mostrar) { ecra.estado.text = it }
         ecra.botao.setOnClickListener { atualizar() }
         ecra.enviar.setOnClickListener { envio.enviar() }
+        var ativo = false
+        ecra.protecao.setOnClickListener {
+            ativo = !ativo
+            val intencao = Intent(this, ServicoLocalizacao::class.java)
+            if (ativo) {
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(intencao) else startService(intencao)
+                ecra.protecao.text = "Desativar proteção automática"
+            } else {
+                stopService(intencao)
+                ecra.protecao.text = "Ativar proteção automática"
+            }
+        }
         setContentView(ecra.raiz)
     }
 

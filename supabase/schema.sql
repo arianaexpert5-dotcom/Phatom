@@ -23,6 +23,7 @@ create index on public.locations (device_id, created_at desc);
 
 alter table public.devices enable row level security;
 alter table public.locations enable row level security;
+alter table public.devices add column if not exists lost_mode boolean not null default false;
 
 grant select, insert, update, delete on public.devices to authenticated;
 grant select, insert, delete on public.locations to authenticated;
