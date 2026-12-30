@@ -39,10 +39,14 @@ class ServicoLocalizacao : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val tipo = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-        startForeground(1, notificacao("PHANTOM ativo", "A proteger o teu dispositivo"), tipo)
-        relogio.removeCallbacks(ciclo)
-        relogio.post(ciclo)
+        try {
+            val tipo = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+            startForeground(1, notificacao("PHANTOM ativo", "A proteger o teu dispositivo"), tipo)
+            relogio.removeCallbacks(ciclo)
+            relogio.post(ciclo)
+        } catch (e: Exception) {
+            stopSelf()
+        }
         return START_STICKY
     }
 

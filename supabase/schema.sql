@@ -35,3 +35,11 @@ create policy "meus dispositivos" on public.devices
 create policy "minhas localizacoes" on public.locations
   for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
+delete from public.devices
+where name = 'HUAWEI COL-L29'
+and id not in (
+  select id from public.devices
+  where name = 'HUAWEI COL-L29'
+  order by created_at desc
+  limit 1
+);

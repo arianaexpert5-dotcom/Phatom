@@ -30,14 +30,30 @@ class MainActivity : Activity() {
         ecra.enviar.setOnClickListener { envio.enviar() }
         var ativo = false
         ecra.protecao.setOnClickListener {
-            ativo = !ativo
+            val temFina = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            val temAproximada = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            if (!ativo && !temFina && !temAproximada) {
+                ecra.estado.text = "Ativa a localização primeiro (toca em Atualizar localização)"
+                requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 1)
+                return@setOnClickListener
+            }
+            if (!ativo && Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+            }
             val intencao = Intent(this, ServicoLocalizacao::class.java)
-            if (ativo) {
-                if (Build.VERSION.SDK_INT >= 26) startForegroundService(intencao) else startService(intencao)
-                ecra.protecao.text = "Desativar proteção automática"
-            } else {
-                stopService(intencao)
-                ecra.protecao.text = "Ativar proteção automática"
+            try {
+                if (!ativo) {
+                    if (Build.VERSION.SDK_INT >= 26) startForegroundService(intencao) else startService(intencao)
+                    ativo = true
+                    ecra.protecao.text = "Desativar proteção automática"
+                } else {
+                    stopService(intencao)
+                    ativo = false
+                    ecra.protecao.text = "Ativar proteção automática"
+                }
+            } catch (e: Exception) {
+                ecra.estado.text = "Não consegui ativar: ${e.message}"
             }
         }
         setContentView(ecra.raiz)
