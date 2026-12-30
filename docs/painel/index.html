@@ -80,9 +80,13 @@ async function carregar() {
     const ultima = lista[0];
     const caixa = document.createElement("div");
     caixa.className = "disp" + (selecionado === d.id ? " ativo" : "");
+    const botaoPerdido = document.createElement("button");
+    botaoPerdido.textContent = d.lost_mode ? "Desativar modo perdido" : "Ativar modo perdido";
+    botaoPerdido.onclick = async (ev) => { ev.stopPropagation(); await db.from("devices").update({lost_mode: !d.lost_mode}).eq("id", d.id); carregar(); };
     caixa.innerHTML = "<b>" + d.name + "</b><span>" +
       (ultima ? tempoDecorrido(ultima.created_at) : "sem localização") + "</span>";
     caixa.onclick = () => { selecionado = d.id; mostrarDispositivo(d, lista); carregar(); };
+    caixa.appendChild(botaoPerdido);
     el("dispositivos").appendChild(caixa);
   });
 
