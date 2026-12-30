@@ -16,6 +16,7 @@ class MainActivity : Activity() {
     private lateinit var ecra: Ecra
     private lateinit var localizador: Localizador
     private var ultimos = ""
+    private val envio by lazy { com.phantom.app.nuvem.Envio(this) { ecra.estado.text = it } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,6 +24,7 @@ class MainActivity : Activity() {
         ecra = Ecra(this, mapa.vista)
         localizador = Localizador(this, ::mostrar) { ecra.estado.text = it }
         ecra.botao.setOnClickListener { atualizar() }
+        ecra.enviar.setOnClickListener { envio.enviar() }
         setContentView(ecra.raiz)
     }
 
@@ -38,6 +40,7 @@ class MainActivity : Activity() {
     }
 
     private fun mostrar(l: Location) {
+        envio.ultima = l
         val hora = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date(l.time))
         val origem = if (l.provider == "gps") "GPS" else "Rede"
         ultimos = "Latitude: ${l.latitude}\nLongitude: ${l.longitude}\n" +
