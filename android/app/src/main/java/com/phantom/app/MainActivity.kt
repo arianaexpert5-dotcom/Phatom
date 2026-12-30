@@ -62,6 +62,19 @@ class MainActivity : Activity() {
             android.app.AlertDialog.Builder(this).setTitle("Último erro")
                 .setMessage(texto).setPositiveButton("Fechar", null).show()
         }
+        ecra.testarAlarme.setOnClickListener {
+            try {
+                val uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM)
+                val mp = android.media.MediaPlayer()
+                mp.setAudioAttributes(android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ALARM).build())
+                mp.setDataSource(this, uri)
+                mp.prepare(); mp.start()
+                ecra.estado.text = "A tocar teste de alarme..."
+            } catch (e: Exception) {
+                ecra.estado.text = "Falha no alarme: ${e.message}"
+            }
+        }
         setContentView(ecra.raiz)
     }
 

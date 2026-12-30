@@ -11,6 +11,7 @@ class Ecra(context: Context, mapa: View) {
     val botao = Button(context).apply { text = "Atualizar localização" }
     val protecao = Button(context).apply { text = "Ativar proteção automática" }
     val verErro = Button(context).apply { text = "Ver último erro" }
+    val testarAlarme = Button(context).apply { text = "Testar som de alarme" }
     val enviar = Button(context).apply { text = "Enviar para o painel" }
     val raiz = FrameLayout(context).apply {
         fitsSystemWindows = true
@@ -26,6 +27,7 @@ class Ecra(context: Context, mapa: View) {
             addView(enviar)
             addView(protecao)
             addView(verErro)
+            addView(testarAlarme)
         })
     }
 
