@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PHANTOM</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+body{margin:0;padding:12px;background:#0d1117;color:#e6edf3;font-family:sans-serif}
+input,button{width:100%;box-sizing:border-box;padding:12px;margin:4px 0;font-size:16px}
+#mapa{height:60vh}
+</style>
+</head>
+<body>
+<h2>PHANTOM</h2>
+<input id="email" type="email" placeholder="Email">
+<input id="senha" type="password" placeholder="Palavra-passe">
+<button id="entrar">Entrar / Atualizar</button>
+<p id="estado"></p>
+<div id="mapa"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const URL_SUPABASE = "https://utjeqksetzggabnsednv.supabase.co";
+const CHAVE_PUBLICA = "sb_publishable_EEMXUy4BUKXX6WzwwtZM_g_AIQ8gz6Q";
+const db = supabase.createClient(URL_SUPABASE, CHAVE_PUBLICA);
+const mapa = L.map("mapa").setView([-25.96, 32.46], 11);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  {attribution: "© OpenStreetMap"}).addTo(mapa);
+let marcador, linha;
+const el = id => document.getElementById(id);
+
+el("entrar").onclick = async () => {
+  const { error } = await db.auth.signInWithPassword(
+    { email: el("email").value, password: el("senha").value });
+  if (error) return el("estado").textContent = error.message;
+  const r = await db.from("locations").select("*")
+    .order("created_at", { ascending: false }).limit(50);
+  if (r.error) return el("estado").textContent = r.error.message;
+  if (!r.data.length) return el("estado").textContent = "Ainda sem localizações";
+  const p = r.data[0];
+  const pos = [p.latitude, p.longitude];
+  if (marcador) marcador.remove();
+  marcador = L.marker(pos).addTo(mapa);
+  mapa.setView(pos, 16);
+  const pontos = r.data.filter(x => x.device_id === p.device_id)
+    .map(x => [x.latitude, x.longitude]);
+  if (linha) linha.remove();
+  linha = L.polyline(pontos, {color: "#2196F3"}).addTo(mapa);
+  marcador.bindPopup("Precisão: " + Math.round(p.accuracy) + " m<br>Bateria: " + p.battery + "%");
+  el("estado").textContent = "Última: " + new Date(p.created_at).toLocaleString("pt");
+  fetch("https://nominatim.openstreetmap.org/reverse?format=json&lat=" + p.latitude + "&lon=" + p.longitude)
+    .then(r => r.json())
+    .then(d => { el("estado").textContent += " — " + (d.display_name || "local desconhecido"); })
+    .catch(() => {});
+};
+</script>
+</body>
+</html>
