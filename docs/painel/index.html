@@ -6,18 +6,37 @@
 <title>PHANTOM</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
-body{margin:0;padding:12px;background:#0d1117;color:#e6edf3;font-family:sans-serif}
-input,button{width:100%;box-sizing:border-box;padding:12px;margin:4px 0;font-size:16px}
-#mapa{height:60vh}
+body{margin:0;padding:0;background:#0d1117;color:#e6edf3;font-family:sans-serif}
+.topo{padding:12px;display:flex;gap:6px;flex-wrap:wrap}
+input,button{padding:12px;font-size:16px;border-radius:6px;border:1px solid #30363d;background:#161b22;color:#e6edf3}
+input{flex:1;min-width:120px}
+button{background:#1f6feb;border:none;cursor:pointer}
+#estado{padding:0 12px;color:#8b949e;font-size:14px}
+.corpo{display:flex;flex-direction:column}
+#dispositivos{display:flex;overflow-x:auto;gap:8px;padding:12px}
+.disp{flex:0 0 auto;padding:10px 14px;background:#161b22;border:1px solid #30363d;border-radius:8px;cursor:pointer;min-width:140px}
+.disp.ativo{border-color:#1f6feb;background:#132038}
+.disp b{display:block;font-size:14px}
+.disp span{font-size:12px;color:#8b949e}
+#mapa{height:50vh}
+#historico{padding:12px}
+#historico table{width:100%;border-collapse:collapse;font-size:13px}
+#historico td,#historico th{padding:6px;border-bottom:1px solid #30363d;text-align:left}
 </style>
 </head>
 <body>
-<h2>PHANTOM</h2>
+<div class="topo">
 <input id="email" type="email" placeholder="Email">
 <input id="senha" type="password" placeholder="Palavra-passe">
-<button id="entrar">Entrar / Atualizar</button>
-<p id="estado"></p>
+<button id="entrar">Entrar</button>
+<button id="atualizar">Atualizar</button>
+</div>
+<p id="estado">Entra para ver os teus dispositivos.</p>
+<div class="corpo">
+<div id="dispositivos"></div>
 <div id="mapa"></div>
+<div id="historico"></div>
+</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
@@ -25,35 +44,89 @@ const URL_SUPABASE = "https://utjeqksetzggabnsednv.supabase.co";
 const CHAVE_PUBLICA = "sb_publishable_EEMXUy4BUKXX6WzwwtZM_g_AIQ8gz6Q";
 const db = supabase.createClient(URL_SUPABASE, CHAVE_PUBLICA);
 const mapa = L.map("mapa").setView([-25.96, 32.46], 11);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-  {attribution: "© OpenStreetMap"}).addTo(mapa);
-let marcador, linha;
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {attribution: "© OpenStreetMap"}).addTo(mapa);
+let marcador, linha, circulo, selecionado;
 const el = id => document.getElementById(id);
 
-el("entrar").onclick = async () => {
-  const { error } = await db.auth.signInWithPassword(
-    { email: el("email").value, password: el("senha").value });
-  if (error) return el("estado").textContent = error.message;
-  const r = await db.from("locations").select("*")
-    .order("created_at", { ascending: false }).limit(50);
-  if (r.error) return el("estado").textContent = r.error.message;
-  if (!r.data.length) return el("estado").textContent = "Ainda sem localizações";
-  const p = r.data[0];
-  const pos = [p.latitude, p.longitude];
-  if (marcador) marcador.remove();
-  marcador = L.marker(pos).addTo(mapa);
-  mapa.setView(pos, 16);
-  const pontos = r.data.filter(x => x.device_id === p.device_id)
-    .map(x => [x.latitude, x.longitude]);
-  if (linha) linha.remove();
-  linha = L.polyline(pontos, {color: "#2196F3"}).addTo(mapa);
-  marcador.bindPopup("Precisão: " + Math.round(p.accuracy) + " m<br>Bateria: " + p.battery + "%");
-  el("estado").textContent = "Última: " + new Date(p.created_at).toLocaleString("pt");
-  fetch("https://nominatim.openstreetmap.org/reverse?format=json&lat=" + p.latitude + "&lon=" + p.longitude)
-    .then(r => r.json())
-    .then(d => { el("estado").textContent += " — " + (d.display_name || "local desconhecido"); })
+function tempoDecorrido(data) {
+  const seg = Math.floor((Date.now() - new Date(data).getTime()) / 1000);
+  if (seg < 60) return "agora mesmo";
+  if (seg < 3600) return Math.floor(seg / 60) + " min atrás";
+  if (seg < 86400) return Math.floor(seg / 3600) + " h atrás";
+  return Math.floor(seg / 86400) + " dias atrás";
+}
+
+function local(lat, lon, alvo) {
+  fetch("https://nominatim.openstreetmap.org/reverse?format=json&lat=" + lat + "&lon=" + lon)
+    .then(r => r.json()).then(d => { alvo.textContent = " — " + (d.display_name || "local desconhecido"); })
     .catch(() => {});
+}
+
+async function carregar() {
+  el("estado").textContent = "A carregar...";
+  const disp = await db.from("devices").select("*").order("created_at", { ascending: true });
+  if (disp.error) return el("estado").textContent = disp.error.message;
+  if (!disp.data.length) return el("estado").textContent = "Ainda sem dispositivos. Envia uma localização pela app.";
+
+  const locs = await db.from("locations").select("*").order("created_at", { ascending: false }).limit(500);
+  if (locs.error) return el("estado").textContent = locs.error.message;
+
+  const porDispositivo = {};
+  locs.data.forEach(l => { (porDispositivo[l.device_id] ||= []).push(l); });
+
+  el("dispositivos").innerHTML = "";
+  disp.data.forEach(d => {
+    const lista = porDispositivo[d.id] || [];
+    const ultima = lista[0];
+    const caixa = document.createElement("div");
+    caixa.className = "disp" + (selecionado === d.id ? " ativo" : "");
+    caixa.innerHTML = "<b>" + d.name + "</b><span>" +
+      (ultima ? tempoDecorrido(ultima.created_at) : "sem localização") + "</span>";
+    caixa.onclick = () => { selecionado = d.id; mostrarDispositivo(d, lista); carregar(); };
+    el("dispositivos").appendChild(caixa);
+  });
+
+  if (!selecionado && disp.data.length) selecionado = disp.data[0].id;
+  const atual = disp.data.find(d => d.id === selecionado);
+  if (atual) mostrarDispositivo(atual, porDispositivo[atual.id] || []);
+  el("estado").textContent = "Atualizado " + new Date().toLocaleTimeString("pt");
+}
+
+function mostrarDispositivo(d, lista) {
+  if (marcador) marcador.remove();
+  if (linha) linha.remove();
+  if (circulo) circulo.remove();
+  el("historico").innerHTML = "";
+  if (!lista.length) { el("historico").textContent = d.name + ": ainda sem localizações."; return; }
+
+  const p = lista[0];
+  const pos = [p.latitude, p.longitude];
+  marcador = L.marker(pos).addTo(mapa);
+  const descricao = document.createElement("span");
+  marcador.bindPopup(() => descricao).openPopup();
+  descricao.textContent = d.name + " — precisão " + Math.round(p.accuracy) + " m, bateria " + (p.battery ?? "?") + "%";
+  local(p.latitude, p.longitude, descricao);
+  circulo = L.circle(pos, { radius: p.accuracy, color: "#1f6feb", fillOpacity: 0.1 }).addTo(mapa);
+  const pontos = lista.map(x => [x.latitude, x.longitude]).reverse();
+  linha = L.polyline(pontos, { color: "#2196F3" }).addTo(mapa);
+  mapa.setView(pos, 16);
+
+  const tabela = document.createElement("table");
+  tabela.innerHTML = "<tr><th>Quando</th><th>Precisão</th><th>Bateria</th></tr>" +
+    lista.slice(0, 50).map(x =>
+      "<tr><td>" + new Date(x.created_at).toLocaleString("pt") + "</td><td>" +
+      Math.round(x.accuracy) + " m</td><td>" + (x.battery ?? "-") + "%</td></tr>").join("");
+  el("historico").appendChild(tabela);
+}
+
+el("entrar").onclick = async () => {
+  const { error } = await db.auth.signInWithPassword({ email: el("email").value, password: el("senha").value });
+  if (error) return el("estado").textContent = error.message;
+  carregar();
 };
+el("atualizar").onclick = carregar;
+
+db.auth.getSession().then(({ data }) => { if (data.session) carregar(); });
 </script>
 </body>
 </html>

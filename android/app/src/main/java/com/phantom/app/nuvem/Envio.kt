@@ -3,12 +3,15 @@ package com.phantom.app.nuvem
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.SharedPreferences
 import android.location.Location
 import android.os.BatteryManager
 import android.os.Build
 import android.os.SystemClock
 import android.widget.EditText
 import android.widget.LinearLayout
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKeys
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -22,12 +25,27 @@ class Envio(private val tela: Activity, private val estado: (String) -> Unit) {
     private var token: String? = null
     private var email = ""
 
+    private val prefsSeguras: SharedPreferences by lazy {
+        val chaveMestra = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+        EncryptedSharedPreferences.create(
+            "phantom_sessao", chaveMestra, tela,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM)
+    }
+
     fun enviar() {
         val l = ultima
-        if (l == null || SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos > 120_000_000_000L) {
-            estado("Atualiza a localização primeiro")
-        } else if (token == null) pedirLogin() else tarefa { gravar(l) }
+        val idadeSeg = l?.let { (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1_000_000_000 }
+        when {
+            l == null || idadeSeg!! > 120 ->
+                estado(if (l == null) "Atualiza a localização primeiro" else "Localização com $idadeSeg s, atualiza antes de enviar")
+            token != null -> tarefa { gravar(l) }
+            temSessaoGuardada() -> tarefa { renovarSessao(); gravar(l) }
+            else -> pedirLogin()
+        }
     }
+
+    private fun temSessaoGuardada() = prefsSeguras.getString("refresh_token", null) != null
 
     private fun pedirLogin() {
         val campoEmail = EditText(tela).apply { hint = "Email"; inputType = 33 }
@@ -42,11 +60,30 @@ class Envio(private val tela: Activity, private val estado: (String) -> Unit) {
                 email = campoEmail.text.toString().trim()
                 val corpo = JSONObject().put("email", email).put("password", senha.text.toString())
                 tarefa {
-                    token = JSONObject(pedir("/auth/v1/token?grant_type=password", corpo))
-                        .getString("access_token")
+                    val r = JSONObject(pedir("/auth/v1/token?grant_type=password", corpo))
+                    guardarSessao(r)
                     gravar(ultima!!)
                 }
             }.show()
+    }
+
+    private fun renovarSessao() {
+        val refresh = prefsSeguras.getString("refresh_token", null)
+            ?: throw Exception("401 sem sessao guardada")
+        val corpo = JSONObject().put("refresh_token", refresh)
+        val r = JSONObject(pedir("/auth/v1/token?grant_type=refresh_token", corpo))
+        guardarSessao(r)
+    }
+
+    private fun guardarSessao(r: JSONObject) {
+        token = r.getString("access_token")
+        prefsSeguras.edit().putString("refresh_token", r.getString("refresh_token")).apply()
+        r.optJSONObject("user")?.optString("email")?.let { if (it.isNotEmpty()) email = it }
+    }
+
+    private fun limparSessao() {
+        token = null
+        prefsSeguras.edit().remove("refresh_token").apply()
     }
 
     private fun gravar(l: Location) {
@@ -71,12 +108,15 @@ class Envio(private val tela: Activity, private val estado: (String) -> Unit) {
                 acao()
                 "Enviado para o painel ✅"
             } catch (e: Exception) {
-                token = null
-                "Falhou: ${e.message}"
+                val msg = e.message ?: "erro desconhecido"
+                if (erroDeAutenticacao(msg)) limparSessao()
+                "Falhou: $msg"
             }
             tela.runOnUiThread { estado(resultado) }
         }.start()
     }
+
+    private fun erroDeAutenticacao(msg: String) = msg.startsWith("401") || msg.startsWith("403")
 
     private fun pedir(caminho: String, corpo: JSONObject): String {
         val c = URL(BASE + caminho).openConnection() as HttpURLConnection
