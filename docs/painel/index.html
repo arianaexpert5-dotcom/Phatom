@@ -126,11 +126,15 @@ function mostrarDispositivo(d, lista) {
 el("entrar").onclick = async () => {
   const { error } = await db.auth.signInWithPassword({ email: el("email").value, password: el("senha").value });
   if (error) return el("estado").textContent = error.message;
+  el("senha").value = "";
   carregar();
 };
 el("atualizar").onclick = carregar;
 
-db.auth.getSession().then(({ data }) => { if (data.session) carregar(); });
+db.auth.onAuthStateChange((evento, sessao) => {
+  if (sessao) { el("email").value = sessao.user.email; carregar(); }
+});
+db.auth.getSession().then(({ data }) => { if (data.session) { el("email").value = data.session.user.email; carregar(); } });
 </script>
 </body>
 </html>
