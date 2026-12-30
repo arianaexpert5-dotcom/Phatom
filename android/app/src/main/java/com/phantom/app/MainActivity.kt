@@ -56,6 +56,12 @@ class MainActivity : Activity() {
                 ecra.estado.text = "Não consegui ativar: ${e.message}"
             }
         }
+        ecra.verErro.setOnClickListener {
+            val f = java.io.File(filesDir, "ultimo_erro.txt")
+            val texto = if (f.exists()) f.readText() else "Sem erros registados."
+            android.app.AlertDialog.Builder(this).setTitle("Último erro")
+                .setMessage(texto).setPositiveButton("Fechar", null).show()
+        }
         setContentView(ecra.raiz)
     }
 
