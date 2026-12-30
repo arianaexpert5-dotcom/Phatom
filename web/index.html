@@ -27,7 +27,7 @@ const db = supabase.createClient(URL_SUPABASE, CHAVE_PUBLICA);
 const mapa = L.map("mapa").setView([-25.96, 32.46], 11);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
   {attribution: "© OpenStreetMap"}).addTo(mapa);
-let marcador;
+let marcador, linha;
 const el = id => document.getElementById(id);
 
 el("entrar").onclick = async () => {
@@ -35,7 +35,7 @@ el("entrar").onclick = async () => {
     { email: el("email").value, password: el("senha").value });
   if (error) return el("estado").textContent = error.message;
   const r = await db.from("locations").select("*")
-    .order("created_at", { ascending: false }).limit(1);
+    .order("created_at", { ascending: false }).limit(50);
   if (r.error) return el("estado").textContent = r.error.message;
   if (!r.data.length) return el("estado").textContent = "Ainda sem localizações";
   const p = r.data[0];
@@ -43,6 +43,11 @@ el("entrar").onclick = async () => {
   if (marcador) marcador.remove();
   marcador = L.marker(pos).addTo(mapa);
   mapa.setView(pos, 16);
+  const pontos = r.data.filter(x => x.device_id === p.device_id)
+    .map(x => [x.latitude, x.longitude]);
+  if (linha) linha.remove();
+  linha = L.polyline(pontos, {color: "#2196F3"}).addTo(mapa);
+  marcador.bindPopup("Precisão: " + Math.round(p.accuracy) + " m<br>Bateria: " + p.battery + "%");
   el("estado").textContent = "Última: " + new Date(p.created_at).toLocaleString("pt");
 };
 </script>
