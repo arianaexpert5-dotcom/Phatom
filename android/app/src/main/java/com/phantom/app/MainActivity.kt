@@ -1,60 +1,71 @@
 package com.phantom.app
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.location.Location
-import android.location.LocationListener
-import android.location.LocationManager
 import android.os.Bundle
-import android.os.Looper
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
+import com.phantom.app.localizacao.Localizador
+import com.phantom.app.mapa.Mapa
+import com.phantom.app.ui.Ecra
+import java.text.SimpleDateFormat
+import java.util.*
 
 class MainActivity : Activity() {
-    private lateinit var texto: TextView
+    private lateinit var mapa: Mapa
+    private lateinit var ecra: Ecra
+    private lateinit var localizador: Localizador
+    private var ultimos = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        texto = TextView(this).apply { text = "PHANTOM pronto"; textSize = 20f }
-        val botao = Button(this).apply {
-            text = "Obter localização"
-            setOnClickListener { localizar() }
-        }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 250, 48, 48)
-            addView(botao)
-            addView(texto)
-        })
+        mapa = Mapa(this)
+        ecra = Ecra(this, mapa.vista)
+        localizador = Localizador(this, ::mostrar) { ecra.estado.text = it }
+        ecra.botao.setOnClickListener { atualizar() }
+        setContentView(ecra.raiz)
     }
 
-    @SuppressLint("MissingPermission")
-    private fun localizar() {
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION), 1)
+    private fun atualizar() {
+        val permissoes = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (permissoes.none { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
+            requestPermissions(permissoes, 1)
             return
         }
-        val gestor = getSystemService(LOCATION_SERVICE) as LocationManager
-        val fonte = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)
-            .firstOrNull { gestor.isProviderEnabled(it) }
-        if (fonte == null) {
-            texto.text = "Liga a localização do telefone"
-            return
-        }
-        texto.text = "A procurar..."
-        gestor.requestSingleUpdate(fonte, object : LocationListener {
-            override fun onLocationChanged(l: Location) {
-                texto.text = "Latitude: ${l.latitude}\nLongitude: ${l.longitude}\nPrecisão: ${l.accuracy} m"
-            }
-            override fun onProviderEnabled(provider: String) {}
-            override fun onProviderDisabled(provider: String) {}
-            @Deprecated("Deprecated in Java")
-            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-        }, Looper.getMainLooper())
+        marcarAnterior()
+        ecra.estado.text = if (localizador.procurar()) "A procurar..." else "GPS desativado"
+    }
+
+    private fun mostrar(l: Location) {
+        val hora = SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(Date(l.time))
+        val origem = if (l.provider == "gps") "GPS" else "Rede"
+        ultimos = "Latitude: ${l.latitude}\nLongitude: ${l.longitude}\n" +
+            "Precisão: ${l.accuracy.toInt()} m | Origem: $origem\nObtida em: $hora"
+        ecra.detalhes.text = ultimos
+        ecra.estado.text = "Localização obtida"
+        mapa.mostrar(l.latitude, l.longitude, l.accuracy)
+    }
+
+    private fun marcarAnterior() {
+        if (ultimos.isNotEmpty()) ecra.detalhes.text = "ANTERIOR (não é atual)\n$ultimos"
+    }
+
+    override fun onRequestPermissionsResult(code: Int, p: Array<out String>, r: IntArray) {
+        if (r.any { it == PackageManager.PERMISSION_GRANTED }) atualizar()
+        else ecra.estado.text = "Permissão negada (ativa nas definições da app)"
+    }
+
+    override fun onResume() {
+        super.onResume()
+        mapa.vista.onResume()
+    }
+
+    override fun onPause() {
+        localizador.parar()
+        marcarAnterior()
+        if (ecra.estado.text != "Permissão negada (ativa nas definições da app)") ecra.estado.text = "Toca para atualizar"
+        mapa.vista.onPause()
+        super.onPause()
     }
 }
