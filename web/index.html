@@ -49,6 +49,10 @@ el("entrar").onclick = async () => {
   linha = L.polyline(pontos, {color: "#2196F3"}).addTo(mapa);
   marcador.bindPopup("Precisão: " + Math.round(p.accuracy) + " m<br>Bateria: " + p.battery + "%");
   el("estado").textContent = "Última: " + new Date(p.created_at).toLocaleString("pt");
+  fetch("https://nominatim.openstreetmap.org/reverse?format=json&lat=" + p.latitude + "&lon=" + p.longitude)
+    .then(r => r.json())
+    .then(d => { el("estado").textContent += " — " + (d.display_name || "local desconhecido"); })
+    .catch(() => {});
 };
 </script>
 </body>
