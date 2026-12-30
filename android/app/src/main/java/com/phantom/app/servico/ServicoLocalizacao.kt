@@ -55,26 +55,31 @@ class ServicoLocalizacao : Service() {
     }
 
     private fun tentarCiclo() {
+        atualizarNotificacao("PHANTOM", "A verificar sessao...")
         if (!cliente.garantirSessao()) {
-            atualizarNotificacao("PHANTOM", "Abre a app para entrar de novo")
+            atualizarNotificacao("PHANTOM", "Sem sessao - abre a app e envia uma localizacao")
             return
         }
-        localizador = Localizador(this, { l ->
-            try {
-                cliente.gravarLocalizacao(l)
-                val perdido = cliente.consultarModoPerdido()
-                if (perdido != modoPerdido) {
-                    modoPerdido = perdido
-                    if (perdido) ativarAlarme() else pararAlarme()
+        atualizarNotificacao("PHANTOM", "A obter localizacao...")
+        val iniciou = localizador?.parar().let {
+            localizador = Localizador(this, { l ->
+                try {
+                    atualizarNotificacao("PHANTOM", "A gravar localizacao...")
+                    cliente.gravarLocalizacao(l)
+                    atualizarNotificacao("PHANTOM", "A consultar modo perdido...")
+                    val perdido = cliente.consultarModoPerdido()
+                    atualizarNotificacao("PHANTOM", "modo_perdido=" + perdido + " id=" + (cliente.idDispositivo() ?: "null"))
+                    if (perdido != modoPerdido) {
+                        modoPerdido = perdido
+                        if (perdido) ativarAlarme() else pararAlarme()
+                    }
+                } catch (e: Exception) {
+                    atualizarNotificacao("PHANTOM", "Falha: ${e.message}")
                 }
-                atualizarNotificacao(
-                    "PHANTOM ativo" + if (modoPerdido) " — MODO PERDIDO" else "",
-                    "Última localização enviada agora")
-            } catch (e: Exception) {
-                atualizarNotificacao("PHANTOM", "Falha ao enviar: ${e.message}")
-            }
-        }, { atualizarNotificacao("PHANTOM", it) })
-        localizador?.procurar()
+            }, { atualizarNotificacao("PHANTOM", "Sem localizacao: $it") })
+            localizador?.procurar()
+        }
+        if (iniciou == false) atualizarNotificacao("PHANTOM", "GPS/rede desativados")
     }
 
     private fun ativarAlarme() {
