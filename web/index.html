@@ -151,6 +151,11 @@ db.auth.onAuthStateChange((evento, sessao) => {
 db.auth.getSession().then(({ data }) => {
   if (data.session) { el("email").value = data.session.user.email; carregar(); }
 });
+
+setInterval(async () => {
+  const { data } = await db.auth.getSession();
+  if (data.session) carregar();
+}, 20000);
 </script>
 </body>
 </html>
