@@ -18,6 +18,7 @@ button{background:#1f6feb;border:none;cursor:pointer}
 .disp.ativo{border-color:#1f6feb;background:#132038}
 .disp b{display:block;font-size:14px}
 .disp span{font-size:12px;color:#8b949e}
+.disp button{margin-top:6px;width:100%;font-size:12px;padding:6px}
 #mapa{height:50vh}
 #historico{padding:12px}
 #historico table{width:100%;border-collapse:collapse;font-size:13px}
@@ -80,17 +81,30 @@ async function carregar() {
     const ultima = lista[0];
     const caixa = document.createElement("div");
     caixa.className = "disp" + (selecionado === d.id ? " ativo" : "");
-    const botaoPerdido = document.createElement("button");
-    botaoPerdido.textContent = d.lost_mode ? "Desativar modo perdido" : "Ativar modo perdido";
-    botaoPerdido.onclick = async (ev) => { ev.stopPropagation(); await db.from("devices").update({lost_mode: !d.lost_mode}).eq("id", d.id); carregar(); };
     caixa.innerHTML = "<b>" + d.name + "</b><span>" +
       (ultima ? tempoDecorrido(ultima.created_at) : "sem localização") + "</span>";
     caixa.onclick = () => { selecionado = d.id; mostrarDispositivo(d, lista); carregar(); };
+    const botaoPerdido = document.createElement("button");
+    botaoPerdido.textContent = d.lost_mode ? "Desativar modo perdido" : "Ativar modo perdido";
+    botaoPerdido.onclick = async (ev) => {
+      ev.stopPropagation();
+      await db.from("devices").update({ lost_mode: !d.lost_mode }).eq("id", d.id);
+      carregar();
+    };
     caixa.appendChild(botaoPerdido);
     el("dispositivos").appendChild(caixa);
   });
 
-  if (!selecionado && disp.data.length) selecionado = disp.data[0].id;
+  if (!selecionado || !disp.data.some(d => d.id === selecionado)) {
+    let maisRecente = disp.data[0];
+    let melhorData = porDispositivo[maisRecente.id]?.[0]?.created_at || maisRecente.created_at;
+    disp.data.forEach(d => {
+      const data = porDispositivo[d.id]?.[0]?.created_at || d.created_at;
+      if (data > melhorData) { melhorData = data; maisRecente = d; }
+    });
+    selecionado = maisRecente.id;
+  }
+
   const atual = disp.data.find(d => d.id === selecionado);
   if (atual) mostrarDispositivo(atual, porDispositivo[atual.id] || []);
   el("estado").textContent = "Atualizado " + new Date().toLocaleTimeString("pt");
@@ -134,7 +148,9 @@ el("atualizar").onclick = carregar;
 db.auth.onAuthStateChange((evento, sessao) => {
   if (sessao) { el("email").value = sessao.user.email; carregar(); }
 });
-db.auth.getSession().then(({ data }) => { if (data.session) { el("email").value = data.session.user.email; carregar(); } });
+db.auth.getSession().then(({ data }) => {
+  if (data.session) { el("email").value = data.session.user.email; carregar(); }
+});
 </script>
 </body>
 </html>
