@@ -20,11 +20,14 @@ class ServicoLocalizacao : Service() {
     private var modoPerdido = false
     private var alarme: MediaPlayer? = null
     private var vibrador: Vibrator? = null
+    private var ultimoEnvio = 0L
+    private val intervaloNormalMs = 15 * 60_000L
+    private val intervaloCicloMs = 60_000L
 
     private val ciclo = object : Runnable {
         override fun run() {
             tentarCiclo()
-            relogio.postDelayed(this, if (modoPerdido) 60_000L else 15 * 60_000L)
+            relogio.postDelayed(this, intervaloCicloMs)
         }
     }
 
@@ -55,31 +58,51 @@ class ServicoLocalizacao : Service() {
     }
 
     private fun tentarCiclo() {
-        atualizarNotificacao("PHANTOM", "A verificar sessao...")
+        val temPermissao = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!temPermissao) {
+            atualizarNotificacao("PHANTOM", "Sem permissao de localizacao - abre a app e ativa de novo a protecao")
+            return
+        }
         if (!cliente.garantirSessao()) {
             atualizarNotificacao("PHANTOM", "Sem sessao - abre a app e envia uma localizacao")
             return
         }
-        atualizarNotificacao("PHANTOM", "A obter localizacao...")
-        val iniciou = localizador?.parar().let {
-            localizador = Localizador(this, { l ->
-                try {
-                    atualizarNotificacao("PHANTOM", "A gravar localizacao...")
-                    cliente.gravarLocalizacao(l)
-                    atualizarNotificacao("PHANTOM", "A consultar modo perdido...")
-                    val perdido = cliente.consultarModoPerdido()
-                    atualizarNotificacao("PHANTOM", "modo_perdido=" + perdido + " id=" + (cliente.idDispositivo() ?: "null"))
-                    if (perdido != modoPerdido) {
-                        modoPerdido = perdido
-                        if (perdido) ativarAlarme() else pararAlarme()
-                    }
-                } catch (e: Exception) {
-                    atualizarNotificacao("PHANTOM", "Falha: ${e.message}")
-                }
-            }, { atualizarNotificacao("PHANTOM", "Sem localizacao: $it") })
-            localizador?.procurar()
+
+        // 1) Verifica o modo perdido SEMPRE, a cada ciclo, sem depender do GPS
+        try {
+            val perdido = cliente.consultarModoPerdido()
+            if (perdido != modoPerdido) {
+                modoPerdido = perdido
+                if (perdido) ativarAlarme() else pararAlarme()
+            }
+        } catch (e: Exception) {
+            // falha de rede ao consultar: mantem o estado atual, tenta outra vez no proximo ciclo
         }
-        if (iniciou == false) atualizarNotificacao("PHANTOM", "GPS/rede desativados")
+
+        // 2) Decide se e altura de obter e enviar localizacao
+        val agora = SystemClock.elapsedRealtime()
+        val deveEnviarAgora = modoPerdido || (agora - ultimoEnvio >= intervaloNormalMs)
+        if (!deveEnviarAgora) {
+            atualizarNotificacao(
+                "PHANTOM ativo" + if (modoPerdido) " — MODO PERDIDO" else "",
+                "Proximo envio em breve")
+            return
+        }
+
+        localizador?.parar()
+        localizador = Localizador(this, { l ->
+            try {
+                cliente.gravarLocalizacao(l)
+                ultimoEnvio = SystemClock.elapsedRealtime()
+                atualizarNotificacao(
+                    "PHANTOM ativo" + if (modoPerdido) " — MODO PERDIDO" else "",
+                    "Última localização enviada agora")
+            } catch (e: Exception) {
+                atualizarNotificacao("PHANTOM", "Falha ao enviar: ${e.message}")
+            }
+        }, { atualizarNotificacao("PHANTOM", it) })
+        localizador?.procurar()
     }
 
     private fun ativarAlarme() {
